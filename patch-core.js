@@ -72,8 +72,9 @@ function findExtension() {
 // so everything is captured rather than hardcoded. Identifiers are [\w$], not \w: the minifier hands
 // out bare "$" and "$J" names, which is exactly what broke this on Claude 2.1.245. Everything between
 // contextWindow: and buttonClassName: is skipped wholesale, so a renamed or reordered onCompact prop
-// can't break the match either.
-const re = /([\w$]+)\(([\w$]+),\{usedTokens:([\w$]+)\.usageData\.value\.totalTokens,contextWindow:[^{}]*?buttonClassName:[\w$]+\.usageButtonV2\}\)/;
+// can't break the match either. That skip allows one level of braces: 2.1.333 passes
+// `...{onShowContextUsage:f}` between the two, and a brace-free skip stopped matching.
+const re = /([\w$]+)\(([\w$]+),\{usedTokens:([\w$]+)\.usageData\.value\.totalTokens,contextWindow:(?:[^{}]|\{[^{}]*\})*?buttonClassName:[\w$]+\.usageButtonV2\}\)/;
 
 // ---------------------------------------------------------------------------
 // Runtime support, appended once at the end of the bundle: prefs store,
@@ -339,7 +340,9 @@ const chipRow = () => `(window.__ccStatus&&window.__ccStatus.__mk?window.__ccSta
 // inside that row keeps changing (a bare identifier in 2.1.258, a component call in
 // 2.1.261, which is what silently cost us the own row on that version). Searched only
 // just after the usage button anchor, so we can not land in a similar-looking component.
-const reRow = /[\w$]+===2&&[\w$]+\("div",\{className:[\w$]+\.modelPillRow,/;
+// 2.1.333 gates that row as `b()?null:M===2&&...` (new look); the gate is part of the head we
+// insert ahead of, or our `chip,` would split it and leave Claude's row ungated.
+const reRow = /(?:[\w$]+\(\)\?null:)?[\w$]+===2&&[\w$]+\("div",\{className:[\w$]+\.modelPillRow,/;
 
 function run() {
   const ext = findExtension();
