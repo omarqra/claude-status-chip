@@ -101,7 +101,7 @@ const runtime = [
   // zoom the conversation text only — not the header or the input box. The hash suffix of
   // messagesContainer_<hash> changes per build, so match on the stable semantic prefix.
   'api.applyZoom=function(){styleEl("cc-zoom").textContent=api.zoom()===1?"":"[class*=messagesContainer_]{zoom:"+api.zoom()+"}"};',
-  'api.applyCss=function(){var css="";for(var i=0;i<SEGS.length;i++){var k=SEGS[i][0];if(!api.visible(k))css+=".cc-status-chip [data-seg="+k+"]{display:none}"}styleEl("cc-status-style").textContent=css};',
+  'api.applyCss=function(){var css=".cc-status-chip [data-cc-flash]{font-size:0!important}.cc-status-chip [data-cc-flash]::after{content:attr(data-cc-flash);font-size:11px}";for(var i=0;i<SEGS.length;i++){var k=SEGS[i][0];if(!api.visible(k))css+=".cc-status-chip [data-seg="+k+"]{display:none}"}styleEl("cc-status-style").textContent=css};',
   'api.set=function(k,v){api.prefs[k]=v;save(api.prefs);api.applyCss()};',
   'api.setZoom=function(z){api.prefs.zoom=z;save(api.prefs);api.applyZoom()};',
   'api.openMenu=function(ev){',
@@ -128,7 +128,7 @@ const runtime = [
   'dg.style.cssText="margin:8px 6px 0;padding-top:8px;border-top:1px solid var(--vscode-widget-border,#454545);opacity:.55;font-size:10px;line-height:1.6;word-break:break-all";',
   'var d=api.__diag||{},fe=btn&&btn.closest?btn.closest("[data-fit-stage]"):null;',
   'dg.textContent="pills "+(d.n||0)+" · branch "+(d.br||"-")+" · tok "+(d.t||0)+" · cost "+(d.co||0)',
-  '+" · think "+(d.th||"-")+" · compact "+(d.cp?"yes":"no")',
+  '+" · think "+(d.th||"-")+" · compact "+(d.cp?"yes":"no")+" · usage "+(d.cu?"yes":"no")',
   '+" · layout "+((fe&&fe.parentElement&&fe.parentElement.getAttribute("data-cc-mode"))||"inline")',
   '+"/"+((fe&&fe.getAttribute("data-fit-stage"))||"?")',
   '+" · feed "+Object.keys(api.branches||{}).length+" · cwd "+(d.cw||"-");',
@@ -248,8 +248,9 @@ const runtime = [
 // `cp` is Claude's own compact handler, lifted from the usage button's `onCompact:` prop next
 // to the anchor -- the same function its Compact button calls, so it keeps Claude's guards
 // (no second compact while one runs). "null" when that prop is gone: the pill just stops
-// being clickable.
-const chip = (jsx, sess, cp) => `,(function(_ccJsx,_ccS,_ccCp){` +
+// being clickable. `cu` is its `onShowContextUsage:` sibling, which opens Claude's own
+// "Context usage" dialog; we hang it on a right-click of the same pill.
+const chip = (jsx, sess, cp, cu) => `,(function(_ccJsx,_ccS,_ccCp,_ccCu){` +
   // Live branch detection: poll `git symbolic-ref` via the host's exec RPC and feed the
   // session's own gitBranch signal. 2.1.270 REMOVED exec from the connection, and the webview
   // CSP has no connect-src, so there is no way left to ask git anything from in here -- the
@@ -287,7 +288,11 @@ const chip = (jsx, sess, cp) => `,(function(_ccJsx,_ccS,_ccCp){` +
   // window size only arrives with the first end-of-turn result event — show bare tokens until then
   `if(W>0)L.push(["ctx",F(T)+"/"+F(W)+" ("+P+"%)"]);` +
   `else if(T>0)L.push(["ctx",F(T)+" tok"]);` +
-  `if(TH&&TH!=="off")L.push(["think",/^(on|default_on)$/.test(TH)?"think":"think:"+TH]);` +
+  // with a setter to hand, the pill stays as a dimmed "think off" -- it is also the switch,
+  // and a switch that vanishes when off can never be turned back on
+  `var TON=!!TH&&TH!=="off",TSET=typeof _ccS.setThinkingLevel==="function";` +
+  `if(TON)L.push(["think",/^(on|default_on)$/.test(TH)?"think":"think:"+TH]);` +
+  `else if(TH&&TSET)L.push(["think","think off"]);` +
   `if(CO>=0.005)L.push(["cost","$"+CO.toFixed(2)]);` +
   // theme-aware colors from the charts palette (adapt to light/dark themes)
   `var GRN="var(--vscode-charts-green,#89d185)",YEL="var(--vscode-charts-yellow,#cca700)",` +
@@ -295,16 +300,35 @@ const chip = (jsx, sess, cp) => `,(function(_ccJsx,_ccS,_ccCp){` +
   `var CH={branch:"var(--vscode-charts-purple,#b180d7)",think:"var(--vscode-charts-orange,#d18616)",cost:YEL};` +
   `var col=P>=80?RED:P>=50?YEL:GRN;` +
   `var A=(window.__ccStatus=window.__ccStatus||{});` +
+  // Brief feedback on a pill ("Copied", "Compact?") through an attribute + CSS ::after, never by
+  // rewriting its text: Preact owns that text node and would keep diffing a detached copy.
+  `var FL=function(el,t,ms){clearTimeout(el.__ccT);if(!t){el.removeAttribute("data-cc-flash");return}` +
+  `el.setAttribute("data-cc-flash",t);el.__ccT=setTimeout(function(){el.removeAttribute("data-cc-flash");if(t==="Compact?")A.__arm=0},ms)};` +
   `var mkPill=function(s){` +
   `var c=s[0]==="ctx"?col:CH[s[0]]||"var(--vscode-descriptionForeground)";` +
   `var st={color:c,background:"color-mix(in srgb, "+c+" 12%, transparent)",borderRadius:"999px",padding:"1px 7px",lineHeight:"16px"};` +
   // the context pill doubles as a progress bar: its background fills to the usage percentage
   `if(s[0]==="ctx"&&W>0)st.background="linear-gradient(90deg, color-mix(in srgb, "+c+" 30%, transparent) "+P+"%, color-mix(in srgb, "+c+" 10%, transparent) "+P+"%)";` +
-  // clicking the context pill compacts the conversation, through Claude's own handler; it may
-  // be undefined on a session with nothing to compact yet, so check at click time
   `var pr={"data-seg":s[0],style:st,children:s[1]};` +
-  `if(s[0]==="ctx"&&typeof _ccCp==="function"){st.cursor="pointer";pr.title="Click to compact the conversation";` +
-  `pr.onClick=function(ev){ev.stopPropagation();_ccCp()}}` +
+  // Context pill: click twice within 3s to compact (the first click only arms it and says
+  // "Compact?"), through Claude's own handler -- one stray click used to compact outright.
+  // Right-click opens Claude's own "Context usage" breakdown.
+  `if(s[0]==="ctx"){var tt=[];` +
+  `if(typeof _ccCp==="function"){st.cursor="pointer";tt.push("Click twice to compact the conversation");` +
+  `pr.onClick=function(ev){ev.stopPropagation();var el=ev.currentTarget;` +
+  `if(A.__arm&&Date.now()-A.__arm<3000){A.__arm=0;FL(el,"",0);_ccCp()}` +
+  `else{A.__arm=Date.now();FL(el,"Compact?",3000)}}}` +
+  `if(typeof _ccCu==="function"){tt.push("right-click for context usage");` +
+  `pr.onContextMenu=function(ev){ev.preventDefault();ev.stopPropagation();_ccCu(void 0)}}` +
+  `if(tt.length)pr.title=tt.join(", ")}` +
+  // branch pill: click copies the name
+  `if(s[0]==="branch"&&BR&&navigator.clipboard){st.cursor="pointer";pr.title="Click to copy the branch name";` +
+  `pr.onClick=function(ev){ev.stopPropagation();var el=ev.currentTarget;` +
+  `navigator.clipboard.writeText(BR).then(function(){FL(el,"Copied",1200)},function(){})}}` +
+  // thinking pill: click toggles it, exactly as Claude's own command-menu switch does
+  `if(s[0]==="think"&&TSET){st.cursor="pointer";if(!TON)st.opacity="0.5";` +
+  `pr.title=TON?"Click to turn thinking off":"Click to turn thinking on";` +
+  `pr.onClick=function(ev){ev.stopPropagation();_ccS.setThinkingLevel(TON?"off":"default_on")}}` +
   `return _ccJsx("span",pr)};` +
   // gear leads the group, next to Claude's own footer buttons: always rendered inline, so
   // settings stay reachable even when every segment is hidden or empty
@@ -331,12 +355,12 @@ const chip = (jsx, sess, cp) => `,(function(_ccJsx,_ccS,_ccCp){` +
   `var vis=[],q;for(q=0;q<L.length;q++)if(VIS(L[q][0]))vis.push(L[q]);` +
   // nothing to show -> render no row at all. A row holding a lone gear is worse than none,
   // and it used to appear on any session that had not finished a turn yet.
-  `A.__diag={n:vis.length,br:BR,t:T,w:W,co:CO,th:TH,cw:CW,cp:typeof _ccCp==="function",` +
+  `A.__diag={n:vis.length,br:BR,t:T,w:W,co:CO,th:TH,cw:CW,cp:typeof _ccCp==="function",cu:typeof _ccCu==="function",` +
   `keys:vis.map(function(x){return x[0]}).join(",")};` +
   `if(v==="row"&&!vis.length)return null;` +
   `var kids=vis.map(mkPill);kids.unshift(GEAR);` +
   `return _ccJsx("span",{className:"${MARKER} cc-"+v,style:v==="row"?RS:IS,children:kids})};` +
-  `return A.__mk("inline")})(${jsx},${sess},${cp})`;
+  `return A.__mk("inline")})(${jsx},${sess},${cp},${cu})`;
 
 // The own-row copy, added to the fragment that wraps the footer, just ahead of the row
 // Claude drops its model pill into at fit stage 2. Reuses the builder the inline copy
@@ -370,7 +394,8 @@ function run() {
   if (!fs.existsSync(bak)) fs.copyFileSync(ext.file, bak);
   src = src.replace(re, (whole, jsx, _comp, sess) => {
     const cp = whole.match(/[{,]onCompact:([\w$]+)[,}]/);
-    return whole + chip(jsx, sess, cp ? cp[1] : "null");
+    const cu = whole.match(/[{,]onShowContextUsage:([\w$]+)[,}]/);
+    return whole + chip(jsx, sess, cp ? cp[1] : "null", cu ? cu[1] : "null");
   });
   // second injection: the own-row copy. Optional -- without it the chip simply stays
   // inline (pre-2.1.25x behaviour) instead of failing the whole patch.
