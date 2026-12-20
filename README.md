@@ -16,11 +16,12 @@ Adds an always-visible, colored status chip to the **Claude Code** panel's input
 ⚙ [(main)] [487k/1M (49%)] [think] [$12.35]
 ```
 
-- **Git branch**, live — updates within seconds of a checkout (purple), per worktree
+- **Git branch**, live — updates within seconds of a checkout (purple), per worktree; click to copy it
 - **Context usage** as `used/window (%)` — the pill fills like a progress bar and turns
-  green → yellow (≥50%) → red (≥80%); **click it to compact the conversation** (runs Claude's own Compact)
+  green → yellow (≥50%) → red (≥80%); **click it twice to compact the conversation** (runs Claude's own Compact — the first click
+  only asks `Compact?`), right-click for Claude's context-usage breakdown
 - **think** indicator when extended thinking is on (orange) — Claude surfaces this nowhere else,
-  it's buried in the command menu
+  it's buried in the command menu; click to switch thinking off/on (dimmed `think off` while off)
 - **Session cost** when the API reports one (yellow)
 - **⚙ gear menu**: show/hide any item + zoom the conversation transcript only (80%–160%) —
   the panel header and input box stay at normal size. Preferences persist.
@@ -58,8 +59,8 @@ Stock VS Code reads Microsoft's marketplace, where this extension is not publish
 from Open VSX and install it manually:
 
 ```
-curl -LO https://open-vsx.org/api/omarkara/claude-status-chip/1.3.3/file/omarkara.claude-status-chip-1.3.3.vsix
-code --install-extension omarkara.claude-status-chip-1.3.3.vsix
+curl -LO https://open-vsx.org/api/omarkara/claude-status-chip/1.3.4/file/omarkara.claude-status-chip-1.3.4.vsix
+code --install-extension omarkara.claude-status-chip-1.3.4.vsix
 ```
 
 Or: Extensions view → `⋯` → **Install from VSIX…** and pick the downloaded file.
