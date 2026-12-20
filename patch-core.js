@@ -128,7 +128,7 @@ const runtime = [
   'dg.style.cssText="margin:8px 6px 0;padding-top:8px;border-top:1px solid var(--vscode-widget-border,#454545);opacity:.55;font-size:10px;line-height:1.6;word-break:break-all";',
   'var d=api.__diag||{},fe=btn&&btn.closest?btn.closest("[data-fit-stage]"):null;',
   'dg.textContent="pills "+(d.n||0)+" · branch "+(d.br||"-")+" · tok "+(d.t||0)+" · cost "+(d.co||0)',
-  '+" · think "+(d.th||"-")',
+  '+" · think "+(d.th||"-")+" · compact "+(d.cp?"yes":"no")',
   '+" · layout "+((fe&&fe.parentElement&&fe.parentElement.getAttribute("data-cc-mode"))||"inline")',
   '+"/"+((fe&&fe.getAttribute("data-fit-stage"))||"?")',
   '+" · feed "+Object.keys(api.branches||{}).length+" · cwd "+(d.cw||"-");',
@@ -245,7 +245,11 @@ const runtime = [
 // Segments carry data-seg attributes; visibility is pure CSS (see runtime), so
 // toggling needs no React re-render. The gear button always renders.
 // ---------------------------------------------------------------------------
-const chip = (jsx, sess) => `,(function(_ccJsx,_ccS){` +
+// `cp` is Claude's own compact handler, lifted from the usage button's `onCompact:` prop next
+// to the anchor -- the same function its Compact button calls, so it keeps Claude's guards
+// (no second compact while one runs). "null" when that prop is gone: the pill just stops
+// being clickable.
+const chip = (jsx, sess, cp) => `,(function(_ccJsx,_ccS,_ccCp){` +
   // Live branch detection: poll `git symbolic-ref` via the host's exec RPC and feed the
   // session's own gitBranch signal. 2.1.270 REMOVED exec from the connection, and the webview
   // CSP has no connect-src, so there is no way left to ask git anything from in here -- the
@@ -296,7 +300,12 @@ const chip = (jsx, sess) => `,(function(_ccJsx,_ccS){` +
   `var st={color:c,background:"color-mix(in srgb, "+c+" 12%, transparent)",borderRadius:"999px",padding:"1px 7px",lineHeight:"16px"};` +
   // the context pill doubles as a progress bar: its background fills to the usage percentage
   `if(s[0]==="ctx"&&W>0)st.background="linear-gradient(90deg, color-mix(in srgb, "+c+" 30%, transparent) "+P+"%, color-mix(in srgb, "+c+" 10%, transparent) "+P+"%)";` +
-  `return _ccJsx("span",{"data-seg":s[0],style:st,children:s[1]})};` +
+  // clicking the context pill compacts the conversation, through Claude's own handler; it may
+  // be undefined on a session with nothing to compact yet, so check at click time
+  `var pr={"data-seg":s[0],style:st,children:s[1]};` +
+  `if(s[0]==="ctx"&&typeof _ccCp==="function"){st.cursor="pointer";pr.title="Click to compact the conversation";` +
+  `pr.onClick=function(ev){ev.stopPropagation();_ccCp()}}` +
+  `return _ccJsx("span",pr)};` +
   // gear leads the group, next to Claude's own footer buttons: always rendered inline, so
   // settings stay reachable even when every segment is hidden or empty
   `var GEAR=_ccJsx("button",{type:"button",className:"cc-gear",title:"Status bar settings","aria-label":"Status bar settings",` +
@@ -322,12 +331,12 @@ const chip = (jsx, sess) => `,(function(_ccJsx,_ccS){` +
   `var vis=[],q;for(q=0;q<L.length;q++)if(VIS(L[q][0]))vis.push(L[q]);` +
   // nothing to show -> render no row at all. A row holding a lone gear is worse than none,
   // and it used to appear on any session that had not finished a turn yet.
-  `A.__diag={n:vis.length,br:BR,t:T,w:W,co:CO,th:TH,cw:CW,` +
+  `A.__diag={n:vis.length,br:BR,t:T,w:W,co:CO,th:TH,cw:CW,cp:typeof _ccCp==="function",` +
   `keys:vis.map(function(x){return x[0]}).join(",")};` +
   `if(v==="row"&&!vis.length)return null;` +
   `var kids=vis.map(mkPill);kids.unshift(GEAR);` +
   `return _ccJsx("span",{className:"${MARKER} cc-"+v,style:v==="row"?RS:IS,children:kids})};` +
-  `return A.__mk("inline")})(${jsx},${sess})`;
+  `return A.__mk("inline")})(${jsx},${sess},${cp})`;
 
 // The own-row copy, added to the fragment that wraps the footer, just ahead of the row
 // Claude drops its model pill into at fit stage 2. Reuses the builder the inline copy
@@ -359,7 +368,10 @@ function run() {
   };
   const bak = ext.file + ".cc-status.bak";
   if (!fs.existsSync(bak)) fs.copyFileSync(ext.file, bak);
-  src = src.replace(re, (whole, jsx, _comp, sess) => whole + chip(jsx, sess));
+  src = src.replace(re, (whole, jsx, _comp, sess) => {
+    const cp = whole.match(/[{,]onCompact:([\w$]+)[,}]/);
+    return whole + chip(jsx, sess, cp ? cp[1] : "null");
+  });
   // second injection: the own-row copy. Optional -- without it the chip simply stays
   // inline (pre-2.1.25x behaviour) instead of failing the whole patch.
   const from = src.indexOf(MARKER);
